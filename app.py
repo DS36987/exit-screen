@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Minimal web wrapper to run the URnetwork SG screening on a free PaaS.
+Endpoints (all require ?token=RUN_TOKEN except /):
+  /         health check
+  /run      start screening (once at a time)
+  /status   running? + log tail
+  /result   screening results JSON with proxy tokens stripped
+Env: UR_API_KEY (required), RUN_TOKEN (required), PORT (platform-set).
+"""
+import hmac, json, os, subprocess, sys, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = os.path.join(HERE, "screen.log")
+RESULT = os.path.join(HERE, "screen-sg2-results.json")
+state = {"proc": None}
+
+def authed(qs):
+    expected = os.environ.get("RUN_TOKEN", "")
+    # Fail closed: an unset/empty RUN_TOKEN must never authenticate
+    # (an empty ?token= would otherwise compare equal to "").
+    return bool(expected) and hmac.compare_digest(
+        qs.get("token", [""])[0], expected)
+
+def start_screen():
+    if state["proc"] and state["proc"].poll() is None:
+        return {"ok": False, "error": "already running"}
+    key = os.environ.get("UR_API_KEY", "")
+    if not key:
+        return {"ok": False, "error": "UR_API_KEY env missing"}
+    fd = os.open(os.path.join(HERE, "creds2.json"),
+                 os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)  # O_CREAT mode is ignored if the file already exists
+    with os.fdopen(fd, "w") as f:
+        json.dump({"api_key": key}, f)
+    env = dict(os.environ, SINGBOX_BIN=os.path.join(HERE, "sing-box"))
+    logf = open(LOG, "ab")
+    state["proc"] = subprocess.Popen(
+        [sys.executable, os.path.join(HERE, "screen_sg2.py")],
+        stdout=logf, stderr=subprocess.STDOUT, cwd=HERE, env=env)
+    return {"ok": True, "started": True}
+
+def strip_tokens(obj):
+    if isinstance(obj, dict):
+        return {k: strip_tokens(v) for k, v in obj.items()
+                if k not in ("auth_token", "https_proxy_url", "http_proxy_url")}
+    if isinstance(obj, list):
+        return [strip_tokens(x) for x in obj]
+    return obj
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def reply(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        u = urlparse(self.path)
+        qs = parse_qs(u.query)
+        if u.path == "/":
+            return self.reply({"ok": True, "service": "sg-screen"})
+        if not authed(qs):
+            return self.reply({"ok": False, "error": "bad token"}, 403)
+        if u.path == "/run":
+            return self.reply(start_screen())
+        if u.path == "/status":
+            running = bool(state["proc"] and state["proc"].poll() is None)
+            tail = ""
+            if os.path.exists(LOG):
+                tail = open(LOG, errors="ignore").read()[-4000:]
+            return self.reply({"running": running, "log_tail": tail})
+        if u.path == "/result":
+            if not os.path.exists(RESULT):
+                return self.reply({"ok": False, "error": "no result yet"})
+            return self.reply(strip_tokens(json.load(open(RESULT))))
+        return self.reply({"ok": False, "error": "not found"}, 404)
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "8000"))
+    ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever()
