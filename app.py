@@ -68,6 +68,17 @@ class H(BaseHTTPRequestHandler):
             return self.reply({"ok": False, "error": "bad token"}, 403)
         if u.path == "/run":
             return self.reply(start_screen())
+        if u.path == "/debug":
+            if state["proc"] and state["proc"].poll() is None:
+                return self.reply({"ok": False, "error": "already running"})
+            if not os.environ.get("UR_API_KEY", ""):
+                return self.reply({"ok": False, "error": "UR_API_KEY env missing"})
+            env = dict(os.environ, SINGBOX_BIN=os.path.join(HERE, "sing-box"))
+            logf = open(LOG, "ab")
+            state["proc"] = subprocess.Popen(
+                [sys.executable, os.path.join(HERE, "debug.py")],
+                stdout=logf, stderr=subprocess.STDOUT, cwd=HERE, env=env)
+            return self.reply({"ok": True, "started": "debug"})
         if u.path == "/status":
             running = bool(state["proc"] and state["proc"].poll() is None)
             tail = ""
