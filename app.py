@@ -13,7 +13,7 @@ from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "screen.log")
-RESULT = os.path.join(HERE, "screen-sg2-results.json")
+RESULT = os.path.join(HERE, "screen-direct-results.json")
 state = {"proc": None}
 
 def authed(qs):
@@ -37,7 +37,7 @@ def start_screen():
     env = dict(os.environ, SINGBOX_BIN=os.path.join(HERE, "sing-box"))
     logf = open(LOG, "ab")
     state["proc"] = subprocess.Popen(
-        [sys.executable, os.path.join(HERE, "screen_sg2.py")],
+        [sys.executable, os.path.join(HERE, "screen_direct.py")],
         stdout=logf, stderr=subprocess.STDOUT, cwd=HERE, env=env)
     return {"ok": True, "started": True}
 
