@@ -71,7 +71,7 @@ def test_proxy(label, create_body):
                     "https://api.ipify.org?format=json"):
             for attempt in (1, 2):
                 try:
-                    out = subprocess.run(["curl", "-sv", "-m", "25", "-x", purl, url],
+                    out = subprocess.run(["curl", "-sS", "-m", "25", "-x", purl, url],
                                          capture_output=True, text=True, timeout=40)
                 except subprocess.TimeoutExpired as e:
                     print(f"-- curl via https_proxy {url} attempt{attempt} TIMEOUT")
@@ -79,7 +79,7 @@ def test_proxy(label, create_body):
                                     if isinstance(e.stderr, bytes) else (e.stderr or ""))[-1800:], token), flush=True)
                     continue
                 print(f"-- curl via https_proxy {url} attempt{attempt} rc={out.returncode}")
-                print(sanitize((out.stderr + out.stdout)[-1800:], token), flush=True)
+                print(sanitize((out.stdout + out.stderr)[-600:], token), flush=True)
                 if out.returncode == 0:
                     break
                 time.sleep(5)

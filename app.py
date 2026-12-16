@@ -83,7 +83,7 @@ class H(BaseHTTPRequestHandler):
             running = bool(state["proc"] and state["proc"].poll() is None)
             tail = ""
             if os.path.exists(LOG):
-                tail = open(LOG, errors="ignore").read()[-4000:]
+                tail = open(LOG, errors="ignore").read()[-30000:]
             return self.reply({"running": running, "log_tail": tail})
         if u.path == "/result":
             if not os.path.exists(RESULT):
