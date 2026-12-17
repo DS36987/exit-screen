@@ -109,9 +109,13 @@ class H(BaseHTTPRequestHandler):
                 return self.reply({"ok": False, "error": f"active proxies={len(clients)}"}, 404)
             pc = clients[0].get("proxy_client") or {}
             host, port = pc.get("proxy_host"), pc.get("https_proxy_port")
-            if not host or not port:
+            auth = pc.get("auth_token") or ""
+            if not host or not port or not auth:
                 return self.reply({"ok": False, "error": "upstream missing"}, 502)
-            return self.reply({"ok": True, "ur_host": host, "ur_port": port})
+            # Relay dials TLS + CONNECT with no Proxy-Authorization; the
+            # edge authenticates via the auth token as host subdomain.
+            return self.reply({"ok": True, "ur_host": f"{auth}.{host}",
+                               "ur_port": port})
         if not authed(qs):
             return self.reply({"ok": False, "error": "bad token"}, 403)
         if u.path == "/run":
