@@ -7,9 +7,11 @@ Endpoints (all require ?token=RUN_TOKEN except /):
   /result   screening results JSON with proxy tokens stripped
 Env: UR_API_KEY (required), RUN_TOKEN (required), PORT (platform-set).
 """
-import hmac, json, os, subprocess, sys, threading
+import hmac, json, os, re, subprocess, sys, threading, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+
+NOTES_BASE = "https://notes-service-production-d2761e2c.up.railway.app"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "screen.log")
@@ -69,6 +71,47 @@ class H(BaseHTTPRequestHandler):
         qs = parse_qs(u.query)
         if u.path == "/":
             return self.reply({"ok": True, "service": "sg-screen"})
+        if u.path == "/upstream":
+            # Relay upstream sync: caller proves it holds the relay's
+            # SUB_TOKEN (verified against the relay's own /sub endpoint),
+            # then gets the current bound proxy's host/port. Lets the
+            # relay follow rebinds without a CONFIG_JSON env edit.
+            token = self.headers.get("x-config-token", "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", token or ""):
+                return self.reply({"ok": False, "error": "bad token"}, 403)
+            try:
+                req = urllib.request.Request(
+                    f"{NOTES_BASE}/sub/{token}",
+                    headers={"User-Agent": "exit-screen-upstream"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    # Relay returns its Notes page (200) for unknown paths,
+                    # so status alone does not prove the token; the real
+                    # subscription body is Clash YAML. Body is not logged.
+                    body = r.read().decode("utf-8", "ignore")
+                    if r.status != 200 or "type: vless" not in body:
+                        return self.reply({"ok": False, "error": "bad token"}, 403)
+            except Exception:
+                return self.reply({"ok": False, "error": "bad token"}, 403)
+            key = os.environ.get("UR_API_KEY", "")
+            if not key:
+                return self.reply({"ok": False, "error": "UR_API_KEY env missing"}, 500)
+            try:
+                req = urllib.request.Request(
+                    "https://api.bringyour.com/network/proxies",
+                    headers={"Authorization": "Bearer " + key,
+                             "User-Agent": "exit-screen-upstream"})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    proxies = json.load(r)
+            except Exception as e:
+                return self.reply({"ok": False, "error": f"ur api {type(e).__name__}"}, 502)
+            clients = proxies.get("clients") or []
+            if len(clients) != 1:
+                return self.reply({"ok": False, "error": f"active proxies={len(clients)}"}, 404)
+            pc = clients[0].get("proxy_client") or {}
+            host, port = pc.get("proxy_host"), pc.get("https_proxy_port")
+            if not host or not port:
+                return self.reply({"ok": False, "error": "upstream missing"}, 502)
+            return self.reply({"ok": True, "ur_host": host, "ur_port": port})
         if not authed(qs):
             return self.reply({"ok": False, "error": "bad token"}, 403)
         if u.path == "/run":
