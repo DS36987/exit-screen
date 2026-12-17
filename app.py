@@ -23,9 +23,10 @@ def authed(qs):
     return bool(expected) and hmac.compare_digest(
         qs.get("token", [""])[0], expected)
 
-def start_screen():
+def start_screen(params=None):
     if state["proc"] and state["proc"].poll() is None:
         return {"ok": False, "error": "already running"}
+    params = params or {}
     key = os.environ.get("UR_API_KEY", "")
     if not key:
         return {"ok": False, "error": "UR_API_KEY env missing"}
@@ -35,6 +36,10 @@ def start_screen():
     with os.fdopen(fd, "w") as f:
         json.dump({"api_key": key}, f)
     env = dict(os.environ, SINGBOX_BIN=os.path.join(HERE, "sing-box"))
+    for k, envk in (("country", "SCREEN_COUNTRY"), ("cc", "SCREEN_CC"),
+                    ("max", "SCREEN_MAX"), ("bind", "SCREEN_BIND")):
+        if params.get(k):
+            env[envk] = params[k][0]
     logf = open(LOG, "ab")
     state["proc"] = subprocess.Popen(
         [sys.executable, os.path.join(HERE, "screen_direct.py")],
@@ -67,7 +72,18 @@ class H(BaseHTTPRequestHandler):
         if not authed(qs):
             return self.reply({"ok": False, "error": "bad token"}, 403)
         if u.path == "/run":
-            return self.reply(start_screen())
+            return self.reply(start_screen(qs))
+        if u.path == "/bind":
+            if state["proc"] and state["proc"].poll() is None:
+                return self.reply({"ok": False, "error": "already running"})
+            provider = qs.get("provider", [""])[0]
+            if not provider:
+                return self.reply({"ok": False, "error": "provider required"})
+            logf = open(LOG, "ab")
+            state["proc"] = subprocess.Popen(
+                [sys.executable, os.path.join(HERE, "bind.py"), provider],
+                stdout=logf, stderr=subprocess.STDOUT, cwd=HERE, env=dict(os.environ))
+            return self.reply({"ok": True, "started": "bind"})
         if u.path == "/debug":
             if state["proc"] and state["proc"].poll() is None:
                 return self.reply({"ok": False, "error": "already running"})
@@ -86,9 +102,13 @@ class H(BaseHTTPRequestHandler):
                 tail = open(LOG, errors="ignore").read()[-30000:]
             return self.reply({"running": running, "log_tail": tail})
         if u.path == "/result":
-            if not os.path.exists(RESULT):
+            cc = (qs.get("cc", ["sg"])[0] or "sg").lower()
+            path = os.path.join(HERE, f"screen-direct-{cc}-results.json")
+            if not os.path.exists(path):
+                path = RESULT
+            if not os.path.exists(path):
                 return self.reply({"ok": False, "error": "no result yet"})
-            return self.reply(strip_tokens(json.load(open(RESULT))))
+            return self.reply(strip_tokens(json.load(open(path))))
         return self.reply({"ok": False, "error": "not found"}, 404)
 
 if __name__ == "__main__":

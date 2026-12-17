@@ -12,7 +12,9 @@ KEY = os.environ["UR_API_KEY"]
 COUNTRY = os.environ.get("SCREEN_COUNTRY", "Singapore")
 CC = os.environ.get("SCREEN_CC", "SG")
 MAX_TEST = int(os.environ.get("SCREEN_MAX", "30"))
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen-direct-results.json")
+BIND = os.environ.get("SCREEN_BIND", "1") == "1"
+STOP_QUALIFIED = int(os.environ.get("SCREEN_STOP_QUALIFIED", "3"))
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"screen-direct-{CC.lower()}-results.json")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
 
 def log(*a):
@@ -113,6 +115,8 @@ def main():
     log(f"enum done: {len(providers)} unique {CC} providers")
     qualified = []
     for i, p in enumerate(providers[:MAX_TEST], 1):
+        if len(qualified) >= STOP_QUALIFIED:
+            log("enough qualified, stop screening"); break
         pid = p["client_id"]
         rec = {"provider_client_id": pid, "tier": p.get("tier"),
                "est_bps": p.get("estimated_bytes_per_second"), "source": p.get("source")}
@@ -150,7 +154,7 @@ def main():
             remove(cid)
         res["candidates"].append(rec); save()
     res["qualified_count"] = len(qualified)
-    if qualified:
+    if qualified and BIND:
         qualified.sort(key=lambda x: (x["ippure"]["fraud_score"], x.get("tier", 99)))
         best = qualified[0]
         r = create_pinned(best["provider_client_id"])
@@ -167,6 +171,8 @@ def main():
             log("BOUND", best["provider_client_id"][:8], "exit", ip, "mbps", mbps)
         else:
             log("bind create failed", r.get("error"))
+    elif qualified:
+        log("qualified found; bind skipped (SCREEN_BIND=0)")
     else:
         log("no qualified candidate; nothing bound")
     end = api("/network/proxies", None, "GET")
