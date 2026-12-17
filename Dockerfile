@@ -7,6 +7,6 @@ RUN curl -sL "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sin
     && tar -xzf /tmp/sb.tar.gz -C /tmp \
     && cp /tmp/sing-box-*/sing-box /app/sing-box && chmod +x /app/sing-box \
     && rm -rf /tmp/sb.tar.gz /tmp/sing-box-*
-COPY app.py debug.py bind.py screen_direct.py screen.py rescreen2.py screen_sg2.py screen_multicountry.py /app/
+COPY app.py debug.py bind.py relaytest.py screen_direct.py screen.py rescreen2.py screen_sg2.py screen_multicountry.py /app/
 RUN mkdir -p /app/out
 CMD ["python3", "app.py"]

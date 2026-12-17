@@ -84,6 +84,17 @@ class H(BaseHTTPRequestHandler):
                 [sys.executable, os.path.join(HERE, "bind.py"), provider],
                 stdout=logf, stderr=subprocess.STDOUT, cwd=HERE, env=dict(os.environ))
             return self.reply({"ok": True, "started": "bind"})
+        if u.path == "/relaytest":
+            if state["proc"] and state["proc"].poll() is None:
+                return self.reply({"ok": False, "error": "already running"})
+            env = dict(os.environ, SINGBOX_BIN=os.path.join(HERE, "sing-box"),
+                       RELAY_UUID=qs.get("uuid", [""])[0],
+                       RELAY_HOST=qs.get("host", [""])[0])
+            logf = open(LOG, "ab")
+            state["proc"] = subprocess.Popen(
+                [sys.executable, os.path.join(HERE, "relaytest.py")],
+                stdout=logf, stderr=subprocess.STDOUT, cwd=HERE, env=env)
+            return self.reply({"ok": True, "started": "relaytest"})
         if u.path == "/debug":
             if state["proc"] and state["proc"].poll() is None:
                 return self.reply({"ok": False, "error": "already running"})
